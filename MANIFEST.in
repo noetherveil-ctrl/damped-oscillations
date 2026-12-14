@@ -1,0 +1,4 @@
+include docs/*.md
+include examples/*.py examples/*.csv
+include examples/result/fit.json examples/result/fit.png
+include tests/*.py
