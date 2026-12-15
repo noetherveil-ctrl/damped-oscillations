@@ -10,10 +10,9 @@ curve = fit.predict(t)
 ```
 
 `read_csv` возвращает два массива NumPy — время и отклонение.
-`fit_signal` принимает два одномерных массива одинаковой длины и возвращает результат подбора `fit`.
-`fit.predict(t)` вычисляет отклонение по модели в моменты времени `t`.
+`fit_signal` подбирает кривую по этим массивам, а `fit.predict(t)` даёт её значения в точках `t`.
 
-При запуске из терминала программа сохраняет значения полей `fit` в `fit.json`.
+Для одного CSV программа записывает поля `fit` в `fit.json`.
 
 | Поле | Что означает |
 |---|---|
@@ -26,13 +25,68 @@ curve = fit.predict(t)
 | `rmse`, `r_squared` | Среднеквадратичная ошибка и коэффициент определения R² |
 | `warnings` | Предупреждения при подборе |
 
-При нулевом затухании `quality_factor` равен `None`. Погрешности тоже принимают значение `None`, если их не удалось надёжно оценить. В JSON этим значениям соответствует `null`.
+При нулевом затухании вместо добротности стоит `None`. Так же отмечены погрешности, которые не удалось оценить. В JSON это `null`.
 
-Если файл не открывается, `read_csv` выдаёт `OSError`. При неверном формате, неподходящих данных или неудачном подборе возникает `ValueError`.
+Если файл не открывается, возникает `OSError`. При ошибке в данных или подборе — `ValueError`.
+
+## Обработка папки
+
+Для разовой проверки подойдёт папка `examples` из проекта.
+
+```bash
+python -m oscfit --once examples -o result
+```
+
+`--once` проверяет папку дважды и завершает работу. Код выхода 0 означает успех, 1 — ошибку обработки или изменение файлов между проверками.
+
+С `--watch` программа ждёт новые файлы до нажатия Ctrl+C. По умолчанию пауза между проверками — 2 секунды. Для паузы в 5 секунд достаточно добавить `--interval 5`.
+
+В таблице `results` хранятся путь к файлу, время обработки в UTC (`processed_at`) и результат или ошибка. Так можно вывести период и затухание для всей серии.
+
+```python
+import json
+import sqlite3
+
+db = sqlite3.connect("result/results.sqlite3")
+for path, report, error in db.execute("SELECT path, report, error FROM results ORDER BY path"):
+    if error is not None:
+        print(path, error)
+    else:
+        fit = json.loads(report)
+        print(path, fit["period_s"], fit["damping_per_s"])
+db.close()
+```
+
+График можно построить отдельно для нужного файла, например `python -m oscfit examples/demo.csv`.
+
+### Перезапуск на Linux
+
+Для автоматического перезапуска подойдёт systemd. В файле `/etc/systemd/system/oscfit.service` нужно указать свои пути и пользователя с правом читать данные и сохранять результаты.
+
+```ini
+[Unit]
+Description=Oscilloscope data processing
+After=local-fs.target
+
+[Service]
+User=experiment
+ExecStart=/opt/oscfit/.venv/bin/python -m oscfit --watch /data/input -o /data/result
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+```
+
+### Запуск службы и просмотр журнала
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now oscfit
+journalctl -u oscfit
+```
 
 ## Сборка и тесты
-
-После установки пакета сборку и тесты можно запустить из папки проекта.
 
 ```bash
 python -m pip wheel --no-deps . -w dist
