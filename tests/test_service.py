@@ -5,6 +5,7 @@ import sqlite3
 from unittest.mock import Mock
 
 import pytest
+from prometheus_client import REGISTRY
 
 from oscfit import service
 from oscfit.cli import main
@@ -40,6 +41,23 @@ def test_invalid_file_and_correction(tmp_path):
     assert run_batch(tmp_path) == 0
     rows = results(tmp_path)
     assert rows["01.csv"] == rows["02.CSV"]
+
+
+def test_metrics_after_correction(tmp_path):
+    sample = REGISTRY.get_sample_value
+    errors = sample("oscfit_files_total", {"status": "error"})
+    path = tmp_path / "signal.csv"
+    path.write_text("invalid")
+    assert run_batch(tmp_path) == 1
+    assert sample("oscfit_saved_files", {"status": "error"}) == 1
+
+    path.write_bytes(DEMO)
+    assert run_batch(tmp_path) == 0
+    assert sample("oscfit_files_total", {"status": "error"}) == errors + 1
+    assert sample("oscfit_saved_files", {"status": "error"}) == 0
+    assert sample("oscfit_saved_files", {"status": "ok"}) == 1
+    assert sample("oscfit_pending_files") == 0
+    assert sample("oscfit_period_seconds") == pytest.approx(1.25, rel=0.01)
 
 
 def test_restart_after_interruption(tmp_path, monkeypatch):
