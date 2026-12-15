@@ -1,0 +1,8 @@
+*
+!pyproject.toml
+!README.md
+!src/
+!src/oscfit/
+!src/oscfit/*.py
+src/*.egg-info/
+**/__pycache__/

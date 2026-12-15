@@ -2,3 +2,5 @@ include docs/*.md
 include examples/*.py examples/*.csv
 include examples/result/fit.json examples/result/fit.png
 include tests/*.py
+include Dockerfile compose.yaml .dockerignore
+recursive-include monitoring *.yml *.json
