@@ -1,8 +1,17 @@
 import csv
+from dataclasses import asdict
+import json
 from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
+
+from .fit import Fit
+
+
+def report_json(fit: Fit) -> str:
+    report = asdict(fit) | {"period_s": fit.period_s, "quality_factor": fit.quality_factor}
+    return json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
 
 
 def read_csv(path: str | Path) -> tuple[NDArray[np.float64], NDArray[np.float64]]:

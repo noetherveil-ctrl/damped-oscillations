@@ -1,17 +1,20 @@
 import argparse
-from dataclasses import asdict
-import json
+import logging
+import math
 from pathlib import Path
+import sqlite3
 
-from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.figure import Figure
 import numpy as np
 
-from .files import read_csv
+from .files import read_csv, report_json
 from .fit import fit_signal
+from .service import watch
 
 
 def save_plot(path, time, signal, fit):
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
     figure = Figure(figsize=(8, 5.5), layout="constrained")
     FigureCanvasAgg(figure)
     curve, residuals = figure.subplots(2, 1, sharex=True, height_ratios=(3, 1))
@@ -31,20 +34,33 @@ def save_plot(path, time, signal, fit):
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Найти период и затухание по измерениям из CSV.")
-    parser.add_argument("csv", type=Path, help="CSV со столбцами time_s и displacement")
+    parser.add_argument("source", type=Path, help="файл CSV или папка с измерениями")
     parser.add_argument("-o", "--output", type=Path, default=Path("result"),
-                        help="папка для графика и параметров (по умолчанию result)")
+                        help="папка для результатов (по умолчанию result)")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--watch", action="store_true", help="следить за папкой с CSV")
+    modes.add_argument("--once", action="store_true", help="обработать одну партию CSV и выйти")
+    parser.add_argument("--interval", type=float, default=2, help="пауза между проверками папки в секундах")
     args = parser.parse_args(argv)
+    if args.watch or args.once:
+        if not math.isfinite(args.interval) or args.interval <= 0:
+            parser.error("Интервал должен быть положительным числом.")
+        if not args.source.is_dir():
+            parser.error(f"Нет папки с измерениями: {args.source}")
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+        try:
+            return watch(args.source, args.output, args.interval, once=args.once)
+        except KeyboardInterrupt:
+            return 0
+        except (OSError, sqlite3.Error) as exc:
+            parser.exit(2, f"Ошибка: {exc}\n")
+
     try:
-        time, signal = read_csv(args.csv)
+        time, signal = read_csv(args.source)
         fit = fit_signal(time, signal)
         args.output.mkdir(parents=True, exist_ok=True)
         save_plot(args.output / "fit.png", time, signal, fit)
-        report = asdict(fit) | {"period_s": fit.period_s, "quality_factor": fit.quality_factor}
-        (args.output / "fit.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
-            encoding="utf-8",
-        )
+        (args.output / "fit.json").write_text(report_json(fit), encoding="utf-8")
     except (OSError, ValueError, UnicodeError) as exc:
         parser.exit(2, f"Ошибка: {exc}\n")
     print(f"Период: {fit.period_s:.5g} с")
